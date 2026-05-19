@@ -1,50 +1,68 @@
-# 5-Stage Pipelined MIPS32 Processor | Verilog
+# Parameterized FIFO | SystemVerilog
 
 ## Overview
-A 5-stage pipelined MIPS32 processor implemented in Verilog. Models the classic IF → ID → EX → MEM → WB pipeline with two-phase clocking, branch handling, and a HLT instruction for clean termination.
+A fully parameterized synchronous FIFO (First-In First-Out) buffer implemented in SystemVerilog. Configurable data width and depth, designed with synthesizable RTL in mind.
 
-## Pipeline Stages
+## Parameters
 
-| Stage | Clock | Description |
-|-------|-------|-------------|
-| IF — Instruction Fetch | clk1 | Fetches instruction from memory, updates PC |
-| ID — Instruction Decode | clk2 | Decodes instruction, reads registers, sign-extends immediate |
-| EX — Execute | clk1 | ALU operations, branch target calculation |
-| MEM — Memory Access | clk2 | Load/store to data memory |
-| WB — Write Back | clk1 | Writes result back to register file |
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `DATA_W` | 8 | Width of each data entry (bits) |
+| `DEPTH` | 4 | Number of entries the FIFO can hold |
 
-## Supported Instructions
+## Interface
 
-| Type | Instructions |
-|------|-------------|
-| R-type ALU | ADD, SUB, AND, OR, SLT, MUL |
-| I-type ALU | ADDI, SUBI, SLTI |
-| Memory | LW, SW |
-| Branch | BEQZ, BNEQZ |
-| Control | HLT |
+| Signal | Direction | Description |
+|--------|-----------|-------------|
+| `clk` | Input | Clock |
+| `reset` | Input | Active-high synchronous reset |
+| `push_i` | Input | Push enable |
+| `push_data_i` | Input | Data to write |
+| `pop_i` | Input | Pop enable |
+| `pop_data_o` | Output | Data read out |
+| `full_o` | Output | FIFO full flag |
+| `empty_o` | Output | FIFO empty flag |
 
-## Architecture
+## Key Design Decisions
 
-- **Register file:** 32 × 32-bit general purpose registers
-- **Memory:** 1024 × 32-bit unified memory
-- **Clocking:** Two-phase (clk1/clk2) to avoid pipeline register conflicts
-- **Branch handling:** Resolved at EX stage; TAKEN_BRANCH flag prevents spurious stores
+- **Wrapped pointer technique** — A single-bit wrap flag toggles every time a pointer wraps around. This allows reliable full/empty distinction when `rd_ptr == wr_ptr`, which would otherwise be ambiguous.
+- **Simultaneous push/pop (ST_BOTH)** — Both read and write pointers are updated in the same cycle without data corruption.
+- **RTL partitioning** — Combinational logic in `always_comb`, sequential state in `always_ff`. Clean separation for synthesis and readability.
 
-## Pipeline Registers
+## Full / Empty Detection
 
 ```
-IF/ID  → IF_ID_IR, IF_ID_NPC
-ID/EX  → ID_EX_IR, ID_EX_NPC, ID_EX_A, ID_EX_B, ID_EX_Imm, ID_EX_type
-EX/MEM → EX_MEM_IR, EX_MEM_ALUOut, EX_MEM_B, EX_MEM_cond, EX_MEM_type
-MEM/WB → MEM_WB_IR, MEM_WB_ALUOut, MEM_WB_LMD, MEM_WB_type
+empty = (rd_ptr == wr_ptr) && (wrapped_rd == wrapped_wr)
+full  = (rd_ptr == wr_ptr) && (wrapped_rd != wrapped_wr)
 ```
 
 ## Files
 
 | File | Description |
 |------|-------------|
-| `qs_mips.sv` | RTL design — full 5-stage pipeline |
-| `qs_mips_tb.sv` | Testbench with preloaded instruction memory |
+| `qs_fifo.sv` | RTL design |
+| `qs_fifo_tb.sv` | Directed testbench with VCD dump |
 
 ## Simulation
-Tested on EDA Playground. Testbench preloads a program into memory and verifies execution through the pipeline stages.
+Tested on EDA Playground. Testbench covers:
+- Reset behaviour
+- Sequential push operations
+- Pop sequence
+- Idle cycles
+
+## Instantiation Example
+```systemverilog
+qs_fifo #(
+  .DATA_W(16),
+  .DEPTH(8)
+) u_fifo (
+  .clk(clk),
+  .reset(reset),
+  .push_i(push),
+  .push_data_i(data_in),
+  .pop_i(pop),
+  .pop_data_o(data_out),
+  .full_o(full),
+  .empty_o(empty)
+);
+```
